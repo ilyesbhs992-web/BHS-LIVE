@@ -1,0 +1,37 @@
+
+name: Build BHS LIVE Android
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Get source code
+        uses: actions/checkout@v4
+
+      - name: Install Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+
+      - name: Prepare Android project
+        run: |
+          flutter create --platforms=android --org com.bhs.live --project-name bhs_live /tmp/bhs_live_build
+          cp pubspec.yaml /tmp/bhs_live_build/pubspec.yaml
+          mkdir -p /tmp/bhs_live_build/lib
+          cp lib/main.dart /tmp/bhs_live_build/lib/main.dart
+          cd /tmp/bhs_live_build
+          flutter pub get
+          flutter build apk --debug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: bhs-live-debug-apk
+          path: /tmp/bhs_live_build/build/app/outputs/flutter-apk/app-debug.apk
