@@ -35,3 +35,4 @@ jobs:
         with:
           name: bhs-live-debug-apk
           path: /tmp/bhs_live_build/build/app/outputs/flutter-apk/app-debug.apk
+
