@@ -321,18 +321,16 @@ class _MainShellState extends State<MainShell> {
   }
 }
 
-class HomePage extends StatelessWidget {
-  const HomePage({super.key});
+
+class LivePage extends StatelessWidget {
+  const LivePage({super.key});
 
   @override
   Widget build(BuildContext context) {
-    return const Scaffold(
-      appBar: AppBar(title: Text('BHS LIVE')),
-      body: Center(
-        child: Text(
-          'مرحباً بك في عالم BHS LIVE',
-          style: TextStyle(color: gold, fontSize: 22),
-        ),
+    return Scaffold(
+      appBar: AppBar(title: const Text('البث المباشر')),
+      body: const Center(
+        child: Text('قسم البث المباشر قيد التجهيز'),
       ),
     );
   }
