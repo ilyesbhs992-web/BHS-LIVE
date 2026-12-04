@@ -1,9 +1,12 @@
+
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 const emerald = Color(0xFF064B3C);
 const gold = Color(0xFFD4AF37);
-final supabase = Supabase.instance.client;
+const deepGreen = Color(0xFF092D25);
+
+SupabaseClient get supabase => Supabase.instance.client;
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -11,11 +14,70 @@ Future<void> main() async {
   const url = String.fromEnvironment('SUPABASE_URL');
   const key = String.fromEnvironment('SUPABASE_ANON_KEY');
 
-  if (url.isNotEmpty && key.isNotEmpty) {
-    await Supabase.initialize(url: url, anonKey: key);
+  if (url.isEmpty || key.isEmpty) {
+    runApp(const SetupApp());
+    return;
   }
 
-  runApp(const BhsLiveApp());
+  try {
+    await Supabase.initialize(
+      url: url,
+      anonKey: key,
+    );
+    runApp(const BhsLiveApp());
+  } catch (e) {
+    runApp(ErrorApp(message: e.toString()));
+  }
+}
+
+class SetupApp extends StatelessWidget {
+  const SetupApp({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return const MaterialApp(
+      debugShowCheckedModeBanner: false,
+      home: Scaffold(
+        backgroundColor: deepGreen,
+        body: Center(
+          child: Padding(
+            padding: EdgeInsets.all(24),
+            child: Text(
+              'BHS LIVE\n\nSupabase is not configured.\nCheck GitHub Actions secrets.',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: gold, fontSize: 20),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class ErrorApp extends StatelessWidget {
+  final String message;
+
+  const ErrorApp({super.key, required this.message});
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      debugShowCheckedModeBanner: false,
+      home: Scaffold(
+        backgroundColor: deepGreen,
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Text(
+              'تعذر تشغيل BHS LIVE:\n$message',
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: gold),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class BhsLiveApp extends StatelessWidget {
@@ -28,7 +90,7 @@ class BhsLiveApp extends StatelessWidget {
       title: 'BHS LIVE',
       theme: ThemeData(
         brightness: Brightness.dark,
-        scaffoldBackgroundColor: const Color(0xFF092D25),
+        scaffoldBackgroundColor: deepGreen,
         colorScheme: ColorScheme.fromSeed(
           seedColor: emerald,
           brightness: Brightness.dark,
@@ -49,11 +111,15 @@ class AuthGate extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (Supabase.instance.client.auth.currentSession == null) {
-      return const AuthPage();
-    }
-
-    return const MainShell();
+    return StreamBuilder<AuthState>(
+      stream: supabase.auth.onAuthStateChange,
+      builder: (context, snapshot) {
+        if (supabase.auth.currentSession == null) {
+          return const AuthPage();
+        }
+        return const MainShell();
+      },
+    );
   }
 }
 
@@ -67,17 +133,54 @@ class AuthPage extends StatefulWidget {
 class _AuthPageState extends State<AuthPage> {
   final email = TextEditingController();
   final password = TextEditingController();
+
   bool signup = false;
   bool busy = false;
 
+  @override
+  void dispose() {
+    email.dispose();
+    password.dispose();
+    super.dispose();
+  }
+
   Future<void> submit() async {
+    if (email.text.trim().isEmpty || password.text.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('أدخل البريد الإلكتروني وكلمة المرور'),
+        ),
+      );
+      return;
+    }
+
+    if (password.text.length < 6) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('كلمة المرور يجب أن تكون 6 أحرف على الأقل'),
+        ),
+      );
+      return;
+    }
+
     setState(() => busy = true);
+
     try {
       if (signup) {
-        await supabase.auth.signUp(
+        final response = await supabase.auth.signUp(
           email: email.text.trim(),
           password: password.text,
         );
+
+        if (mounted && response.session == null) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text(
+                'تم إنشاء الحساب. تحقق من بريدك الإلكتروني لتأكيده.',
+              ),
+            ),
+          );
+        }
       } else {
         await supabase.auth.signInWithPassword(
           email: email.text.trim(),
@@ -87,7 +190,7 @@ class _AuthPageState extends State<AuthPage> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(e.toString())),
+          SnackBar(content: Text('حدث خطأ: $e')),
         );
       }
     } finally {
@@ -105,16 +208,19 @@ class _AuthPageState extends State<AuthPage> {
             children: [
               const Icon(Icons.mic, color: gold, size: 70),
               const SizedBox(height: 12),
-              const Text('BHS LIVE',
-                  style: TextStyle(
-                    color: gold,
-                    fontSize: 30,
-                    fontWeight: FontWeight.bold,
-                  )),
+              const Text(
+                'BHS LIVE',
+                style: TextStyle(
+                  color: gold,
+                  fontSize: 30,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
               const Text('CONNECT • STREAM • SHINE'),
               const SizedBox(height: 35),
               TextField(
                 controller: email,
+                keyboardType: TextInputType.emailAddress,
                 decoration: const InputDecoration(
                   labelText: 'البريد الإلكتروني',
                   border: OutlineInputBorder(),
@@ -130,19 +236,28 @@ class _AuthPageState extends State<AuthPage> {
                 ),
               ),
               const SizedBox(height: 20),
-              FilledButton(
-                onPressed: busy ? null : submit,
-                child: Text(busy
-                    ? 'يرجى الانتظار...'
-                    : signup
-                        ? 'إنشاء حساب'
-                        : 'تسجيل الدخول'),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton(
+                  onPressed: busy ? null : submit,
+                  child: Text(
+                    busy
+                        ? 'يرجى الانتظار...'
+                        : signup
+                            ? 'إنشاء حساب'
+                            : 'تسجيل الدخول',
+                  ),
+                ),
               ),
               TextButton(
-                onPressed: () => setState(() => signup = !signup),
-                child: Text(signup
-                    ? 'لديك حساب؟ تسجيل الدخول'
-                    : 'إنشاء حساب جديد'),
+                onPressed: busy
+                    ? null
+                    : () => setState(() => signup = !signup),
+                child: Text(
+                  signup
+                      ? 'لديك حساب؟ تسجيل الدخول'
+                      : 'إنشاء حساب جديد',
+                ),
               ),
             ],
           ),
@@ -150,7 +265,9 @@ class _AuthPageState extends State<AuthPage> {
       ),
     );
   }
-}class MainShell extends StatefulWidget {
+}
+
+class MainShell extends StatefulWidget {
   const MainShell({super.key});
 
   @override
@@ -313,7 +430,9 @@ class _RoomsPageState extends State<RoomsPage> {
     if (result != true || title.text.trim().isEmpty) return;
 
     try {
-      final user = supabase.auth.currentUser!;
+      final user = supabase.auth.currentUser;
+
+      if (user == null) return;
 
       final room = await supabase
           .from('audio_rooms')
@@ -328,9 +447,9 @@ class _RoomsPageState extends State<RoomsPage> {
           .single();
 
       refreshRooms();
-      setState(() {});
 
       if (!mounted) return;
+      setState(() {});
 
       Navigator.push(
         context,
@@ -341,20 +460,27 @@ class _RoomsPageState extends State<RoomsPage> {
             ownerId: user.id,
           ),
         ),
-      );
+      ).then((_) {
+        if (mounted) setState(refreshRooms);
+      });
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('تعذر إنشاء الغرفة: $e')),
         );
       }
+    } finally {
+      title.dispose();
+      description.dispose();
     }
   }
 
   Future<void> enterRoom(Map<String, dynamic> room) async {
     final roomId = room['id'].toString();
     final ownerId = room['owner_id'].toString();
-    final userId = supabase.auth.currentUser!.id;
+    final userId = supabase.auth.currentUser?.id;
+
+    if (userId == null) return;
 
     String code = '';
 
@@ -385,8 +511,13 @@ class _RoomsPageState extends State<RoomsPage> {
         ),
       );
 
-      if (entered != true) return;
-      code = controller.text;
+      if (entered != true) {
+        controller.dispose();
+        return;
+      }
+
+      code = controller.text.trim();
+      controller.dispose();
     }
 
     try {
@@ -409,7 +540,9 @@ class _RoomsPageState extends State<RoomsPage> {
             ownerId: ownerId,
           ),
         ),
-      );
+      ).then((_) {
+        if (mounted) setState(refreshRooms);
+      });
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -492,7 +625,9 @@ class _RoomsPageState extends State<RoomsPage> {
       ),
     );
   }
-}class RoomPage extends StatefulWidget {
+}
+
+class RoomPage extends StatefulWidget {
   final String roomId;
   final String roomTitle;
   final String ownerId;
@@ -517,7 +652,6 @@ class _RoomPageState extends State<RoomPage> {
 
   bool loading = true;
   bool isLocked = false;
-  bool busy = false;
 
   String get userId => supabase.auth.currentUser!.id;
   bool get isOwner => userId == widget.ownerId;
@@ -526,6 +660,12 @@ class _RoomPageState extends State<RoomPage> {
   void initState() {
     super.initState();
     loadRoom();
+  }
+
+  @override
+  void dispose() {
+    messageController.dispose();
+    super.dispose();
   }
 
   Future<void> loadRoom() async {
@@ -616,7 +756,9 @@ class _RoomPageState extends State<RoomPage> {
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('تم إرسال طلب المايك لصاحب الغرفة')),
+          const SnackBar(
+            content: Text('تم إرسال طلب المايك لصاحب الغرفة'),
+          ),
         );
       }
     } catch (e) {
@@ -652,9 +794,10 @@ class _RoomPageState extends State<RoomPage> {
   }
 
   Future<void> changeLock() async {
+    final wasLocked = isLocked;
     String? code;
 
-    if (!isLocked) {
+    if (!wasLocked) {
       final controller = TextEditingController();
 
       final result = await showDialog<bool>(
@@ -681,14 +824,20 @@ class _RoomPageState extends State<RoomPage> {
         ),
       );
 
-      if (result != true) return;
+      if (result != true) {
+        controller.dispose();
+        return;
+      }
 
       code = controller.text.trim();
+      controller.dispose();
 
       if (code.length < 4) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('الرمز يجب أن يكون 4 أحرف أو أرقام على الأقل')),
+            const SnackBar(
+              content: Text('الرمز يجب أن يكون 4 أحرف أو أرقام على الأقل'),
+            ),
           );
         }
         return;
@@ -700,7 +849,7 @@ class _RoomPageState extends State<RoomPage> {
         'bhs_set_room_lock',
         params: {
           'p_room_id': widget.roomId,
-          'p_locked': !isLocked,
+          'p_locked': !wasLocked,
           'p_code': code,
         },
       );
@@ -710,7 +859,9 @@ class _RoomPageState extends State<RoomPage> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(isLocked ? 'تم فتح الغرفة' : 'تم قفل الغرفة'),
+            content: Text(
+              wasLocked ? 'تم فتح الغرفة' : 'تم قفل الغرفة',
+            ),
           ),
         );
       }
@@ -749,7 +900,10 @@ class _RoomPageState extends State<RoomPage> {
       ),
     );
 
-    if (result != true || controller.text.trim().isEmpty) return;
+    if (result != true || controller.text.trim().isEmpty) {
+      controller.dispose();
+      return;
+    }
 
     try {
       await supabase.from('room_invitations').insert({
@@ -770,22 +924,26 @@ class _RoomPageState extends State<RoomPage> {
           SnackBar(content: Text('تعذر إرسال الدعوة: $e')),
         );
       }
+    } finally {
+      controller.dispose();
     }
   }
 
   Future<void> leaveRoom() async {
-    try {
-      await supabase.rpc(
-        'bhs_leave_room',
-        params: {'p_room_id': widget.roomId},
-      );
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('تعذر مغادرة الغرفة: $e')),
+    if (!isOwner) {
+      try {
+        await supabase.rpc(
+          'bhs_leave_room',
+          params: {'p_room_id': widget.roomId},
         );
+      } catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('تعذر مغادرة الغرفة: $e')),
+          );
+        }
+        return;
       }
-      return;
     }
 
     if (mounted) Navigator.pop(context);
@@ -821,7 +979,10 @@ class _RoomPageState extends State<RoomPage> {
                 children: [
                   Text(
                     isLocked ? 'الغرفة مقفلة 🔒' : 'الغرفة مفتوحة',
-                    style: const TextStyle(color: gold, fontSize: 18),
+                    style: const TextStyle(
+                      color: gold,
+                      fontSize: 18,
+                    ),
                   ),
                   if (isOwner)
                     OutlinedButton.icon(
@@ -862,7 +1023,9 @@ class _RoomPageState extends State<RoomPage> {
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [
                               Icon(
-                                occupied ? Icons.person : Icons.mic_none,
+                                occupied
+                                    ? Icons.person
+                                    : Icons.mic_none,
                                 color: occupied ? gold : Colors.white70,
                               ),
                               Text('مقعد ${seat['seat_number']}'),
@@ -939,7 +1102,9 @@ class _RoomPageState extends State<RoomPage> {
                                 .toString()
                                 .substring(0, 8),
                       ),
-                      subtitle: Text(message['content'].toString()),
+                      subtitle: Text(
+                        message['content'].toString(),
+                      ),
                     ),
                   ),
                   const SizedBox(height: 12),
@@ -963,14 +1128,19 @@ class _RoomPageState extends State<RoomPage> {
                   const SizedBox(height: 30),
                   const Text(
                     'تنبيه: الموافقة على المقعد تحجزه، لكن تشغيل الصوت الفعلي يحتاج ربط خدمة بث صوتي.',
-                    style: TextStyle(color: Colors.white70, fontSize: 12),
+                    style: TextStyle(
+                      color: Colors.white70,
+                      fontSize: 12,
+                    ),
                   ),
                 ],
               ),
             ),
     );
   }
-}class WalletPage extends StatefulWidget {
+}
+
+class WalletPage extends StatefulWidget {
   const WalletPage({super.key});
 
   @override
@@ -1029,7 +1199,9 @@ class _WalletPageState extends State<WalletPage> {
         future: wallet,
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
-            return const Center(child: CircularProgressIndicator());
+            return const Center(
+              child: CircularProgressIndicator(),
+            );
           }
 
           if (snapshot.hasError) {
@@ -1050,8 +1222,11 @@ class _WalletPageState extends State<WalletPage> {
             padding: const EdgeInsets.all(16),
             children: [
               const Center(
-                child: Icon(Icons.account_balance_wallet,
-                    color: gold, size: 65),
+                child: Icon(
+                  Icons.account_balance_wallet,
+                  color: gold,
+                  size: 65,
+                ),
               ),
               const SizedBox(height: 15),
               balance(
@@ -1109,7 +1284,11 @@ class ProfilePage extends StatelessWidget {
             const CircleAvatar(
               radius: 45,
               backgroundColor: emerald,
-              child: Icon(Icons.person, color: gold, size: 50),
+              child: Icon(
+                Icons.person,
+                color: gold,
+                size: 50,
+              ),
             ),
             const SizedBox(height: 15),
             Text(user?.email ?? 'مستخدم BHS LIVE'),
