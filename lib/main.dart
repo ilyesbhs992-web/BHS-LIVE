@@ -3,8 +3,10 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 const emerald = Color(0xFF064B3C);
-const gold = Color(0xFFD4AF37);
 const deepGreen = Color(0xFF092D25);
+const gold = Color(0xFFD4AF37);
+const lightGold = Color(0xFFE7BD69);
+const ivory = Color(0xFFF5F0E6);
 
 SupabaseClient get supabase => Supabase.instance.client;
 
@@ -20,10 +22,7 @@ Future<void> main() async {
   }
 
   try {
-    await Supabase.initialize(
-      url: url,
-      anonKey: key,
-    );
+    await Supabase.initialize(url: url, anonKey: key);
     runApp(const BhsLiveApp());
   } catch (e) {
     runApp(ErrorApp(message: e.toString()));
@@ -35,17 +34,17 @@ class SetupApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const MaterialApp(
+    return MaterialApp(
       debugShowCheckedModeBanner: false,
       home: Scaffold(
         backgroundColor: deepGreen,
-        body: Center(
+        body: const Center(
           child: Padding(
             padding: EdgeInsets.all(24),
             child: Text(
-              'BHS LIVE\n\nSupabase is not configured.\nCheck GitHub Actions secrets.',
+              'BHS LIVE\n\nيجب إعداد مفاتيح Supabase في GitHub Secrets.',
               textAlign: TextAlign.center,
-              style: TextStyle(color: gold, fontSize: 20),
+              style: TextStyle(color: ivory, fontSize: 20),
             ),
           ),
         ),
@@ -56,22 +55,20 @@ class SetupApp extends StatelessWidget {
 
 class ErrorApp extends StatelessWidget {
   final String message;
-
   const ErrorApp({super.key, required this.message});
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      debugShowCheckedModeBanner: false,
       home: Scaffold(
         backgroundColor: deepGreen,
         body: Center(
           child: Padding(
-            padding: const EdgeInsets.all(24),
+            padding: const EdgeInsets.all(20),
             child: Text(
-              'تعذر تشغيل BHS LIVE:\n$message',
+              'تعذر الاتصال بـ Supabase\n$message',
+              style: const TextStyle(color: ivory),
               textAlign: TextAlign.center,
-              style: const TextStyle(color: gold),
             ),
           ),
         ),
@@ -98,8 +95,14 @@ class BhsLiveApp extends StatelessWidget {
         appBarTheme: const AppBarTheme(
           backgroundColor: emerald,
           foregroundColor: gold,
+          centerTitle: true,
         ),
-        useMaterial3: true,
+        elevatedButtonTheme: ElevatedButtonThemeData(
+          style: ElevatedButton.styleFrom(
+            backgroundColor: gold,
+            foregroundColor: deepGreen,
+          ),
+        ),
       ),
       home: const AuthGate(),
     );
@@ -114,7 +117,7 @@ class AuthGate extends StatelessWidget {
     return StreamBuilder<AuthState>(
       stream: supabase.auth.onAuthStateChange,
       builder: (context, snapshot) {
-        if (supabase.auth.currentSession == null) {
+        if (supabase.auth.currentUser == null) {
           return const AuthPage();
         }
         return const MainShell();
@@ -131,71 +134,52 @@ class AuthPage extends StatefulWidget {
 }
 
 class _AuthPageState extends State<AuthPage> {
-  final email = TextEditingController();
-  final password = TextEditingController();
+  final emailController = TextEditingController();
+  final passwordController = TextEditingController();
+  bool isLogin = true;
+  bool loading = false;
 
-  bool signup = false;
-  bool busy = false;
+  Future<void> submit() async {
+    final email = emailController.text.trim();
+    final password = passwordController.text;
+
+    if (email.isEmpty || password.length < 6) {
+      showMessage(context, 'أدخل البريد وكلمة مرور من 6 أحرف على الأقل');
+      return;
+    }
+
+    setState(() => loading = true);
+
+    try {
+      if (isLogin) {
+        await supabase.auth.signInWithPassword(
+          email: email,
+          password: password,
+        );
+      } else {
+        final result = await supabase.auth.signUp(
+          email: email,
+          password: password,
+        );
+
+        if (result.session == null && mounted) {
+          showMessage(context, 'تحقق من بريدك الإلكتروني لتفعيل الحساب');
+        }
+      }
+    } on AuthException catch (e) {
+      if (mounted) showMessage(context, e.message);
+    } catch (e) {
+      if (mounted) showMessage(context, 'حدث خطأ: $e');
+    }
+
+    if (mounted) setState(() => loading = false);
+  }
 
   @override
   void dispose() {
-    email.dispose();
-    password.dispose();
+    emailController.dispose();
+    passwordController.dispose();
     super.dispose();
-  }
-
-  Future<void> submit() async {
-    if (email.text.trim().isEmpty || password.text.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('أدخل البريد الإلكتروني وكلمة المرور'),
-        ),
-      );
-      return;
-    }
-
-    if (password.text.length < 6) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('كلمة المرور يجب أن تكون 6 أحرف على الأقل'),
-        ),
-      );
-      return;
-    }
-
-    setState(() => busy = true);
-
-    try {
-      if (signup) {
-        final response = await supabase.auth.signUp(
-          email: email.text.trim(),
-          password: password.text,
-        );
-
-        if (mounted && response.session == null) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text(
-                'تم إنشاء الحساب. تحقق من بريدك الإلكتروني لتأكيده.',
-              ),
-            ),
-          );
-        }
-      } else {
-        await supabase.auth.signInWithPassword(
-          email: email.text.trim(),
-          password: password.text,
-        );
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('حدث خطأ: $e')),
-        );
-      }
-    } finally {
-      if (mounted) setState(() => busy = false);
-    }
   }
 
   @override
@@ -206,58 +190,57 @@ class _AuthPageState extends State<AuthPage> {
           padding: const EdgeInsets.all(24),
           child: Column(
             children: [
-              const Icon(Icons.mic, color: gold, size: 70),
+              const Icon(Icons.headphones, color: gold, size: 75),
               const SizedBox(height: 12),
               const Text(
                 'BHS LIVE',
                 style: TextStyle(
                   color: gold,
-                  fontSize: 30,
+                  fontSize: 32,
                   fontWeight: FontWeight.bold,
                 ),
               ),
-              const Text('CONNECT • STREAM • SHINE'),
+              const Text(
+                'CONNECT • STREAM • SHINE',
+                style: TextStyle(color: lightGold),
+              ),
               const SizedBox(height: 35),
               TextField(
-                controller: email,
+                controller: emailController,
                 keyboardType: TextInputType.emailAddress,
                 decoration: const InputDecoration(
                   labelText: 'البريد الإلكتروني',
+                  prefixIcon: Icon(Icons.email),
                   border: OutlineInputBorder(),
                 ),
               ),
-              const SizedBox(height: 14),
+              const SizedBox(height: 15),
               TextField(
-                controller: password,
+                controller: passwordController,
                 obscureText: true,
                 decoration: const InputDecoration(
                   labelText: 'كلمة المرور',
+                  prefixIcon: Icon(Icons.lock),
                   border: OutlineInputBorder(),
                 ),
               ),
-              const SizedBox(height: 20),
+              const SizedBox(height: 22),
               SizedBox(
                 width: double.infinity,
-                child: FilledButton(
-                  onPressed: busy ? null : submit,
-                  child: Text(
-                    busy
-                        ? 'يرجى الانتظار...'
-                        : signup
-                            ? 'إنشاء حساب'
-                            : 'تسجيل الدخول',
-                  ),
+                child: ElevatedButton(
+                  onPressed: loading ? null : submit,
+                  child: Text(loading
+                      ? 'يرجى الانتظار...'
+                      : isLogin
+                          ? 'تسجيل الدخول'
+                          : 'إنشاء حساب'),
                 ),
               ),
               TextButton(
-                onPressed: busy
-                    ? null
-                    : () => setState(() => signup = !signup),
-                child: Text(
-                  signup
-                      ? 'لديك حساب؟ تسجيل الدخول'
-                      : 'إنشاء حساب جديد',
-                ),
+                onPressed: () => setState(() => isLogin = !isLogin),
+                child: Text(isLogin
+                    ? 'ليس لديك حساب؟ أنشئ حسابًا'
+                    : 'لديك حساب؟ سجل الدخول'),
               ),
             ],
           ),
@@ -265,6 +248,12 @@ class _AuthPageState extends State<AuthPage> {
       ),
     );
   }
+}
+
+void showMessage(BuildContext context, String message) {
+  ScaffoldMessenger.of(context).showSnackBar(
+    SnackBar(content: Text(message)),
+  );
 }
 
 class MainShell extends StatefulWidget {
@@ -275,7 +264,7 @@ class MainShell extends StatefulWidget {
 }
 
 class _MainShellState extends State<MainShell> {
-  int index = 0;
+  int selectedIndex = 0;
 
   final pages = const [
     HomePage(),
@@ -288,31 +277,33 @@ class _MainShellState extends State<MainShell> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: pages[index],
+      body: pages[selectedIndex],
       bottomNavigationBar: NavigationBar(
-        selectedIndex: index,
+        backgroundColor: emerald,
+        indicatorColor: gold.withValues(alpha: 0.2),
+        selectedIndex: selectedIndex,
         onDestinationSelected: (value) {
-          setState(() => index = value);
+          setState(() => selectedIndex = value);
         },
         destinations: const [
           NavigationDestination(
-            icon: Icon(Icons.home),
+            icon: Icon(Icons.home_outlined),
             label: 'الرئيسية',
           ),
           NavigationDestination(
-            icon: Icon(Icons.live_tv),
-            label: 'مباشر',
+            icon: Icon(Icons.videocam_outlined),
+            label: 'البث',
           ),
           NavigationDestination(
             icon: Icon(Icons.headphones),
             label: 'الغرف',
           ),
           NavigationDestination(
-            icon: Icon(Icons.account_balance_wallet),
+            icon: Icon(Icons.account_balance_wallet_outlined),
             label: 'المحفظة',
           ),
           NavigationDestination(
-            icon: Icon(Icons.person),
+            icon: Icon(Icons.person_outline),
             label: 'حسابي',
           ),
         ],
@@ -321,6 +312,34 @@ class _MainShellState extends State<MainShell> {
   }
 }
 
+class HomePage extends StatelessWidget {
+  const HomePage({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('BHS LIVE')),
+      body: const Center(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(Icons.public, color: gold, size: 85),
+            SizedBox(height: 20),
+            Text(
+              'مرحباً بك في عالم BHS LIVE',
+              style: TextStyle(color: gold, fontSize: 22),
+            ),
+            SizedBox(height: 10),
+            Text(
+              'CONNECT • STREAM • SHINE',
+              style: TextStyle(color: lightGold),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
 
 class LivePage extends StatelessWidget {
   const LivePage({super.key});
@@ -330,21 +349,19 @@ class LivePage extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(title: const Text('البث المباشر')),
       body: const Center(
-        child: Text('قسم البث المباشر قيد التجهيز'),
-      ),
-    );
-  }
-}
-
-class LivePage extends StatelessWidget {
-  const LivePage({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return const Scaffold(
-      appBar: AppBar(title: Text('البث المباشر')),
-      body: Center(
-        child: Text('قسم البث المباشر قيد التجهيز'),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(Icons.videocam, color: gold, size: 70),
+            SizedBox(height: 15),
+            Text('قسم البث المباشر قيد التجهيز'),
+            SizedBox(height: 8),
+            Text(
+              'سيتم ربط البث بمزود بث مباشر لاحقاً',
+              style: TextStyle(color: lightGold),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -358,194 +375,174 @@ class RoomsPage extends StatefulWidget {
 }
 
 class _RoomsPageState extends State<RoomsPage> {
-  late Future<List<Map<String, dynamic>>> rooms;
+  bool loading = true;
+  List<Map<String, dynamic>> rooms = [];
 
   @override
   void initState() {
     super.initState();
-    refreshRooms();
+    loadRooms();
   }
 
-  void refreshRooms() {
-    rooms = supabase
-        .from('audio_rooms')
-        .select(
-          'id,owner_id,title,description,is_private,status,is_locked,created_at',
-        )
-        .order('created_at', ascending: false);
+  Future<void> loadRooms() async {
+    setState(() => loading = true);
+    try {
+      final result = await supabase
+          .from('audio_rooms')
+          .select()
+          .order('created_at', ascending: false);
+
+      rooms = List<Map<String, dynamic>>.from(result);
+    } catch (e) {
+      if (mounted) showMessage(context, 'تعذر تحميل الغرف: $e');
+    }
+    if (mounted) setState(() => loading = false);
   }
 
   Future<void> createRoom() async {
-    final title = TextEditingController();
-    final description = TextEditingController();
+    final titleController = TextEditingController();
+    final descriptionController = TextEditingController();
     bool privateRoom = false;
 
-    final result = await showDialog<bool>(
+    final confirmed = await showDialog<bool>(
       context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
-          title: const Text('إنشاء غرفة صوتية'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: title,
-                  decoration: const InputDecoration(
-                    labelText: 'اسم الغرفة',
-                  ),
+      builder: (dialogContext) {
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
+            return AlertDialog(
+              title: const Text('إنشاء غرفة جديدة'),
+              content: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    TextField(
+                      controller: titleController,
+                      decoration: const InputDecoration(
+                        labelText: 'اسم الغرفة',
+                      ),
+                    ),
+                    TextField(
+                      controller: descriptionController,
+                      decoration: const InputDecoration(
+                        labelText: 'وصف الغرفة',
+                      ),
+                    ),
+                    SwitchListTile(
+                      value: privateRoom,
+                      title: const Text('غرفة خاصة'),
+                      onChanged: (value) {
+                        setDialogState(() => privateRoom = value);
+                      },
+                    ),
+                  ],
                 ),
-                TextField(
-                  controller: description,
-                  decoration: const InputDecoration(
-                    labelText: 'وصف الغرفة',
-                  ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(dialogContext, false),
+                  child: const Text('إلغاء'),
                 ),
-                SwitchListTile(
-                  value: privateRoom,
-                  title: const Text('غرفة خاصة'),
-                  onChanged: (value) {
-                    setDialogState(() => privateRoom = value);
-                  },
+                ElevatedButton(
+                  onPressed: () => Navigator.pop(dialogContext, true),
+                  child: const Text('إنشاء'),
                 ),
               ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('إلغاء'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('إنشاء'),
-            ),
-          ],
-        ),
-      ),
+            );
+          },
+        );
+      },
     );
 
-    if (result != true || title.text.trim().isEmpty) return;
+    if (confirmed != true) {
+      titleController.dispose();
+      descriptionController.dispose();
+      return;
+    }
+
+    final title = titleController.text.trim();
+    final description = descriptionController.text.trim();
+    titleController.dispose();
+    descriptionController.dispose();
+
+    if (title.isEmpty) {
+      if (mounted) showMessage(context, 'اكتب اسم الغرفة');
+      return;
+    }
 
     try {
-      final user = supabase.auth.currentUser;
+      final result = await supabase.from('audio_rooms').insert({
+        'owner_id': supabase.auth.currentUser!.id,
+        'title': title,
+        'description': description,
+        'is_private': privateRoom,
+        'status': 'active',
+        'is_locked': false,
+      }).select().single();
 
-      if (user == null) return;
-
-      final room = await supabase
-          .from('audio_rooms')
-          .insert({
-            'owner_id': user.id,
-            'title': title.text.trim(),
-            'description': description.text.trim(),
-            'is_private': privateRoom,
-            'status': 'open',
-          })
-          .select('id')
-          .single();
-
-      refreshRooms();
+      await loadRooms();
 
       if (!mounted) return;
-      setState(() {});
-
       Navigator.push(
         context,
         MaterialPageRoute(
-          builder: (_) => RoomPage(
-            roomId: room['id'].toString(),
-            roomTitle: title.text.trim(),
-            ownerId: user.id,
-          ),
+          builder: (_) => RoomPage(room: result),
         ),
-      ).then((_) {
-        if (mounted) setState(refreshRooms);
-      });
+      );
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('تعذر إنشاء الغرفة: $e')),
-        );
-      }
-    } finally {
-      title.dispose();
-      description.dispose();
+      if (mounted) showMessage(context, 'تعذر إنشاء الغرفة: $e');
     }
   }
 
   Future<void> enterRoom(Map<String, dynamic> room) async {
-    final roomId = room['id'].toString();
-    final ownerId = room['owner_id'].toString();
-    final userId = supabase.auth.currentUser?.id;
+    final isOwner = room['owner_id'] == supabase.auth.currentUser!.id;
+    String? code;
 
-    if (userId == null) return;
-
-    String code = '';
-
-    if (room['is_locked'] == true && ownerId != userId) {
+    if (room['is_locked'] == true && !isOwner) {
       final controller = TextEditingController();
-
-      final entered = await showDialog<bool>(
+      final result = await showDialog<String>(
         context: context,
-        builder: (context) => AlertDialog(
+        builder: (dialogContext) => AlertDialog(
           title: const Text('الغرفة مقفلة'),
           content: TextField(
             controller: controller,
             obscureText: true,
-            decoration: const InputDecoration(
-              labelText: 'أدخل الرمز السري',
-            ),
+            decoration: const InputDecoration(labelText: 'رمز الدخول'),
           ),
           actions: [
             TextButton(
-              onPressed: () => Navigator.pop(context, false),
+              onPressed: () => Navigator.pop(dialogContext),
               child: const Text('إلغاء'),
             ),
-            FilledButton(
-              onPressed: () => Navigator.pop(context, true),
+            ElevatedButton(
+              onPressed: () =>
+                  Navigator.pop(dialogContext, controller.text),
               child: const Text('دخول'),
             ),
           ],
         ),
       );
-
-      if (entered != true) {
-        controller.dispose();
-        return;
-      }
-
-      code = controller.text.trim();
       controller.dispose();
+      if (result == null) return;
+      code = result;
     }
 
     try {
       await supabase.rpc(
         'bhs_enter_room',
         params: {
-          'p_room_id': roomId,
-          'p_code': code.isEmpty ? null : code,
+          'p_room_id': room['id'],
+          'p_code': code,
         },
       );
 
       if (!mounted) return;
-
       Navigator.push(
         context,
-        MaterialPageRoute(
-          builder: (_) => RoomPage(
-            roomId: roomId,
-            roomTitle: room['title'].toString(),
-            ownerId: ownerId,
-          ),
-        ),
-      ).then((_) {
-        if (mounted) setState(refreshRooms);
-      });
+        MaterialPageRoute(builder: (_) => RoomPage(room: room)),
+      );
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('تعذر الدخول: $e')),
-        );
+        showMessage(context, 'لم نتمكن من دخول الغرفة. قد تحتاج إلى دعوة أو رمز صحيح.');
       }
     }
   }
@@ -557,85 +554,61 @@ class _RoomsPageState extends State<RoomsPage> {
         title: const Text('الغرف الصوتية'),
         actions: [
           IconButton(
+            onPressed: loadRooms,
             icon: const Icon(Icons.refresh),
-            onPressed: () => setState(refreshRooms),
           ),
         ],
       ),
-      floatingActionButton: FloatingActionButton.extended(
+      floatingActionButton: FloatingActionButton(
         backgroundColor: gold,
-        foregroundColor: Colors.black,
+        foregroundColor: deepGreen,
         onPressed: createRoom,
-        icon: const Icon(Icons.add),
-        label: const Text('إنشاء غرفة'),
+        child: const Icon(Icons.add),
       ),
-      body: FutureBuilder<List<Map<String, dynamic>>>(
-        future: rooms,
-        builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting) {
-            return const Center(child: CircularProgressIndicator());
-          }
-
-          if (snapshot.hasError) {
-            return Center(
-              child: Text('حدث خطأ: ${snapshot.error}'),
-            );
-          }
-
-          final data = snapshot.data ?? [];
-
-          if (data.isEmpty) {
-            return const Center(
-              child: Text('لا توجد غرف حالياً. أنشئ أول غرفة!'),
-            );
-          }
-
-          return ListView.builder(
-            padding: const EdgeInsets.all(12),
-            itemCount: data.length,
-            itemBuilder: (context, i) {
-              final room = data[i];
-
-              return Card(
-                child: ListTile(
-                  leading: const CircleAvatar(
-                    backgroundColor: emerald,
-                    child: Icon(Icons.headphones, color: gold),
+      body: loading
+          ? const Center(child: CircularProgressIndicator())
+          : rooms.isEmpty
+              ? const Center(child: Text('لا توجد غرف حالياً. أنشئ غرفتك الأولى.'))
+              : RefreshIndicator(
+                  onRefresh: loadRooms,
+                  child: ListView.builder(
+                    itemCount: rooms.length,
+                    itemBuilder: (context, index) {
+                      final room = rooms[index];
+                      return Card(
+                        color: emerald,
+                        margin: const EdgeInsets.all(8),
+                        child: ListTile(
+                          leading: Icon(
+                            room['is_private'] == true
+                                ? Icons.lock
+                                : Icons.headphones,
+                            color: gold,
+                          ),
+                          title: Text(room['title'] ?? 'غرفة بدون اسم'),
+                          subtitle: Text(
+                            room['description'] ?? 'غرفة صوتية',
+                          ),
+                          trailing: Icon(
+                            room['is_locked'] == true
+                                ? Icons.lock
+                                : Icons.arrow_forward_ios,
+                            color: gold,
+                          ),
+                          onTap: () => enterRoom(room),
+                        ),
+                      );
+                    },
                   ),
-                  title: Text(room['title'].toString()),
-                  subtitle: Text(
-                    room['is_private'] == true
-                        ? 'غرفة خاصة'
-                        : 'غرفة عامة',
-                  ),
-                  trailing: Icon(
-                    room['is_locked'] == true
-                        ? Icons.lock
-                        : Icons.lock_open,
-                    color: gold,
-                  ),
-                  onTap: () => enterRoom(room),
                 ),
-              );
-            },
-          );
-        },
-      ),
     );
   }
 }
 
 class RoomPage extends StatefulWidget {
-  final String roomId;
-  final String roomTitle;
-  final String ownerId;
+  final Map<String, dynamic> room;
 
-  const RoomPage({
-    super.key,
-    required this.roomId,
-    required this.roomTitle,
-    required this.ownerId,
-  });
+  const RoomPage({super.key, required this.room});
 
   @override
   State<RoomPage> createState() => _RoomPageState();
@@ -644,15 +617,16 @@ class RoomPage extends StatefulWidget {
 class _RoomPageState extends State<RoomPage> {
   final messageController = TextEditingController();
 
-  List<Map<String, dynamic>> seats = [];
   List<Map<String, dynamic>> messages = [];
+  List<Map<String, dynamic>> seats = [];
   List<Map<String, dynamic>> requests = [];
 
   bool loading = true;
-  bool isLocked = false;
+  bool busy = false;
 
+  String get roomId => widget.room['id'].toString();
   String get userId => supabase.auth.currentUser!.id;
-  bool get isOwner => userId == widget.ownerId;
+  bool get isOwner => widget.room['owner_id'] == userId;
 
   @override
   void initState() {
@@ -660,60 +634,38 @@ class _RoomPageState extends State<RoomPage> {
     loadRoom();
   }
 
-  @override
-  void dispose() {
-    messageController.dispose();
-    super.dispose();
-  }
-
   Future<void> loadRoom() async {
     try {
-      final room = await supabase
-          .from('audio_rooms')
-          .select('is_locked')
-          .eq('id', widget.roomId)
-          .single();
+      final messageResult = await supabase
+          .from('room_messages')
+          .select()
+          .eq('room_id', roomId)
+          .order('created_at', ascending: true);
 
-      final seatData = await supabase
+      final seatResult = await supabase
           .from('room_seats')
-          .select('id,seat_number,user_id,is_muted')
-          .eq('room_id', widget.roomId)
+          .select()
+          .eq('room_id', roomId)
           .order('seat_number');
 
-      final messageData = await supabase
-          .from('room_messages')
-          .select('id,user_id,content,created_at')
-          .eq('room_id', widget.roomId)
-          .order('created_at');
-
-      List<Map<String, dynamic>> requestData = [];
+      messages = List<Map<String, dynamic>>.from(messageResult);
+      seats = List<Map<String, dynamic>>.from(seatResult);
 
       if (isOwner) {
-        requestData = List<Map<String, dynamic>>.from(
-          await supabase
-              .from('room_mic_requests')
-              .select('id,user_id,seat_number,status')
-              .eq('room_id', widget.roomId)
-              .eq('status', 'pending'),
-        );
+        final requestResult = await supabase
+            .from('room_mic_requests')
+            .select()
+            .eq('room_id', roomId)
+            .eq('status', 'pending')
+            .order('created_at');
+
+        requests = List<Map<String, dynamic>>.from(requestResult);
       }
-
-      if (!mounted) return;
-
-      setState(() {
-        isLocked = room['is_locked'] == true;
-        seats = List<Map<String, dynamic>>.from(seatData);
-        messages = List<Map<String, dynamic>>.from(messageData);
-        requests = requestData;
-        loading = false;
-      });
     } catch (e) {
-      if (!mounted) return;
-      setState(() => loading = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('تعذر تحديث الغرفة: $e')),
-      );
+      if (mounted) showMessage(context, 'تعذر تحديث الغرفة: $e');
     }
+
+    if (mounted) setState(() => loading = false);
   }
 
   Future<void> sendMessage() async {
@@ -724,54 +676,33 @@ class _RoomPageState extends State<RoomPage> {
 
     try {
       await supabase.from('room_messages').insert({
-        'room_id': widget.roomId,
+        'room_id': roomId,
         'user_id': userId,
         'content': content,
       });
-
       await loadRoom();
     } catch (e) {
-      messageController.text = content;
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('تعذر إرسال الرسالة: $e')),
-        );
-      }
+      if (mounted) showMessage(context, 'تعذر إرسال الرسالة: $e');
     }
   }
 
-  Future<void> requestMic(int seatNumber) async {
+  Future<void> requestMic() async {
     try {
       await supabase.rpc(
         'bhs_request_room_mic',
         params: {
-          'p_room_id': widget.roomId,
-          'p_seat_number': seatNumber,
+          'p_room_id': roomId,
+          'p_seat_number': 1,
         },
       );
-
+      if (mounted) showMessage(context, 'تم إرسال طلب المايك لصاحب الغرفة');
       await loadRoom();
-
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('تم إرسال طلب المايك لصاحب الغرفة'),
-          ),
-        );
-      }
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('تعذر إرسال الطلب: $e')),
-        );
-      }
+      if (mounted) showMessage(context, 'تعذر طلب المايك: $e');
     }
   }
 
-  Future<void> reviewRequest(
-    String requestId,
-    bool approve,
-  ) async {
+  Future<void> reviewRequest(String requestId, bool approve) async {
     try {
       await supabase.rpc(
         'bhs_review_room_mic_request',
@@ -780,333 +711,264 @@ class _RoomPageState extends State<RoomPage> {
           'p_approve': approve,
         },
       );
-
       await loadRoom();
-    } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('تعذر تنفيذ الطلب: $e')),
+        showMessage(
+          context,
+          approve ? 'تمت الموافقة على الطلب' : 'تم رفض الطلب',
         );
       }
+    } catch (e) {
+      if (mounted) showMessage(context, 'تعذر تنفيذ الطلب: $e');
     }
   }
 
   Future<void> changeLock() async {
-    final wasLocked = isLocked;
+    final currentlyLocked = widget.room['is_locked'] == true;
     String? code;
 
-    if (!wasLocked) {
+    if (!currentlyLocked) {
       final controller = TextEditingController();
-
-      final result = await showDialog<bool>(
+      final result = await showDialog<String>(
         context: context,
-        builder: (context) => AlertDialog(
+        builder: (dialogContext) => AlertDialog(
           title: const Text('قفل الغرفة'),
           content: TextField(
             controller: controller,
             obscureText: true,
             decoration: const InputDecoration(
-              labelText: 'اختر رمزاً سرياً',
+              labelText: 'ضع رمزاً سرياً',
             ),
           ),
           actions: [
             TextButton(
-              onPressed: () => Navigator.pop(context, false),
+              onPressed: () => Navigator.pop(dialogContext),
               child: const Text('إلغاء'),
             ),
-            FilledButton(
-              onPressed: () => Navigator.pop(context, true),
+            ElevatedButton(
+              onPressed: () =>
+                  Navigator.pop(dialogContext, controller.text),
               child: const Text('قفل'),
             ),
           ],
         ),
       );
-
-      if (result != true) {
-        controller.dispose();
-        return;
-      }
-
-      code = controller.text.trim();
       controller.dispose();
 
-      if (code.length < 4) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('الرمز يجب أن يكون 4 أحرف أو أرقام على الأقل'),
-            ),
-          );
-        }
-        return;
-      }
+      if (result == null || result.trim().isEmpty) return;
+      code = result.trim();
     }
 
     try {
       await supabase.rpc(
         'bhs_set_room_lock',
         params: {
-          'p_room_id': widget.roomId,
-          'p_locked': !wasLocked,
+          'p_room_id': roomId,
+          'p_locked': !currentlyLocked,
           'p_code': code,
         },
       );
 
-      await loadRoom();
-
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              wasLocked ? 'تم فتح الغرفة' : 'تم قفل الغرفة',
-            ),
-          ),
-        );
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('تعذر تغيير القفل: $e')),
-        );
-      }
-    }
-  }
-
-  Future<void> inviteUser() async {
-    final controller = TextEditingController();
-
-    final result = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('دعوة مستخدم'),
-        content: TextField(
-          controller: controller,
-          decoration: const InputDecoration(
-            labelText: 'معرّف المستخدم UUID',
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('إلغاء'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('إرسال الدعوة'),
-          ),
-        ],
-      ),
-    );
-
-    if (result != true || controller.text.trim().isEmpty) {
-      controller.dispose();
-      return;
-    }
-
-    try {
-      await supabase.from('room_invitations').insert({
-        'room_id': widget.roomId,
-        'inviter_id': userId,
-        'invitee_id': controller.text.trim(),
-        'status': 'pending',
+      setState(() {
+        widget.room['is_locked'] = !currentlyLocked;
       });
 
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('تم إرسال الدعوة')),
+        showMessage(
+          context,
+          currentlyLocked ? 'تم فتح الغرفة' : 'تم قفل الغرفة',
         );
       }
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('تعذر إرسال الدعوة: $e')),
-        );
-      }
-    } finally {
-      controller.dispose();
+      if (mounted) showMessage(context, 'تعذر تغيير القفل: $e');
     }
   }
 
   Future<void> leaveRoom() async {
-    if (!isOwner) {
-      try {
+    if (busy) return;
+    setState(() => busy = true);
+
+    try {
+      if (!isOwner) {
         await supabase.rpc(
           'bhs_leave_room',
-          params: {'p_room_id': widget.roomId},
+          params: {'p_room_id': roomId},
         );
-      } catch (e) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('تعذر مغادرة الغرفة: $e')),
-          );
-        }
-        return;
       }
+      if (mounted) Navigator.pop(context);
+    } catch (e) {
+      if (mounted) showMessage(context, 'تعذر الخروج من الغرفة: $e');
     }
 
-    if (mounted) Navigator.pop(context);
+    if (mounted) setState(() => busy = false);
+  }
+
+  @override
+  void dispose() {
+    messageController.dispose();
+    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: Text(widget.roomTitle),
+        title: Text(widget.room['title'] ?? 'الغرفة'),
         actions: [
-          IconButton(
-            onPressed: loadRoom,
-            icon: const Icon(Icons.refresh),
-          ),
           if (isOwner)
             IconButton(
               onPressed: changeLock,
-              icon: Icon(isLocked ? Icons.lock : Icons.lock_open),
+              icon: Icon(
+                widget.room['is_locked'] == true
+                    ? Icons.lock_open
+                    : Icons.lock,
+              ),
             ),
           IconButton(
-            onPressed: leaveRoom,
-            icon: const Icon(Icons.exit_to_app),
+            onPressed: loadRoom,
+            icon: const Icon(Icons.refresh),
           ),
         ],
       ),
       body: loading
           ? const Center(child: CircularProgressIndicator())
-          : RefreshIndicator(
-              onRefresh: loadRoom,
-              child: ListView(
-                padding: const EdgeInsets.all(12),
-                children: [
-                  Text(
-                    isLocked ? 'الغرفة مقفلة 🔒' : 'الغرفة مفتوحة',
-                    style: const TextStyle(
-                      color: gold,
-                      fontSize: 18,
-                    ),
+          : Column(
+              children: [
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(12),
+                  color: emerald,
+                  child: Column(
+                    children: [
+                      const Icon(
+                        Icons.headphones,
+                        color: gold,
+                        size: 45,
+                      ),
+                      Text(
+                        widget.room['description'] ?? 'مرحباً بكم',
+                        style: const TextStyle(color: ivory),
+                      ),
+                      const SizedBox(height: 10),
+                      if (!isOwner)
+                        ElevatedButton.icon(
+                          onPressed: requestMic,
+                          icon: const Icon(Icons.mic),
+                          label: const Text('طلب الصعود إلى المايك'),
+                        ),
+                      if (isOwner)
+                        const Text(
+                          'أنت صاحب الغرفة وتتحكم في طلبات المايك',
+                          style: TextStyle(color: lightGold),
+                        ),
+                    ],
                   ),
-                  if (isOwner)
-                    OutlinedButton.icon(
-                      onPressed: inviteUser,
-                      icon: const Icon(Icons.person_add),
-                      label: const Text('دعوة مستخدم'),
-                    ),
-                  const SizedBox(height: 16),
-                  const Text(
-                    'مقاعد المايك',
-                    style: TextStyle(
-                      color: gold,
-                      fontSize: 20,
-                      fontWeight: FontWeight.bold,
-                    ),
+                ),
+                const Padding(
+                  padding: EdgeInsets.all(10),
+                  child: Text(
+                    'المقاعد الصوتية',
+                    style: TextStyle(color: gold, fontSize: 18),
                   ),
-                  GridView.builder(
-                    shrinkWrap: true,
-                    physics: const NeverScrollableScrollPhysics(),
-                    itemCount: seats.length,
-                    gridDelegate:
-                        const SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: 4,
-                      childAspectRatio: 1,
-                    ),
-                    itemBuilder: (context, index) {
-                      final seat = seats[index];
+                ),
+                SizedBox(
+                  height: 95,
+                  child: ListView(
+                    scrollDirection: Axis.horizontal,
+                    children: seats.map((seat) {
                       final occupied = seat['user_id'] != null;
-
-                      return Card(
-                        child: InkWell(
-                          onTap: !isOwner && !occupied
-                              ? () => requestMic(
-                                    seat['seat_number'] as int,
-                                  )
-                              : null,
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Icon(
-                                occupied
-                                    ? Icons.person
-                                    : Icons.mic_none,
-                                color: occupied ? gold : Colors.white70,
-                              ),
-                              Text('مقعد ${seat['seat_number']}'),
+                      return Container(
+                        width: 82,
+                        margin: const EdgeInsets.all(5),
+                        decoration: BoxDecoration(
+                          color: emerald,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: gold),
+                        ),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(
+                              occupied ? Icons.person : Icons.mic_none,
+                              color: gold,
+                            ),
+                            Text('مقعد ${seat['seat_number']}'),
+                            if (occupied)
                               Text(
-                                occupied
-                                    ? 'مشغول'
-                                    : isOwner
-                                        ? 'فارغ'
-                                        : 'اطلب المايك',
+                                seat['is_muted'] == true ? 'مكتوم' : 'مشغول',
                                 style: const TextStyle(fontSize: 10),
                               ),
-                            ],
-                          ),
+                          ],
                         ),
                       );
-                    },
+                    }).toList(),
                   ),
-                  if (isOwner && requests.isNotEmpty) ...[
-                    const SizedBox(height: 20),
-                    const Text(
-                      'طلبات المايك',
-                      style: TextStyle(color: gold, fontSize: 20),
-                    ),
-                    ...requests.map(
-                      (request) => Card(
-                        child: ListTile(
-                          title: Text(
-                            'المستخدم: ${request['user_id'].toString().substring(0, 8)}',
-                          ),
-                          subtitle: Text(
-                            'المقعد ${request['seat_number']}',
-                          ),
+                ),
+                if (isOwner && requests.isNotEmpty)
+                  Expanded(
+                    flex: 2,
+                    child: ListView(
+                      children: requests.map((request) {
+                        return ListTile(
+                          title: Text('طلب مايك: ${request['user_id']}'),
                           trailing: Wrap(
                             children: [
                               IconButton(
-                                onPressed: () => reviewRequest(
-                                  request['id'].toString(),
-                                  true,
-                                ),
                                 icon: const Icon(
                                   Icons.check_circle,
                                   color: Colors.green,
                                 ),
-                              ),
-                              IconButton(
                                 onPressed: () => reviewRequest(
                                   request['id'].toString(),
-                                  false,
+                                  true,
                                 ),
+                              ),
+                              IconButton(
                                 icon: const Icon(
                                   Icons.cancel,
                                   color: Colors.red,
                                 ),
+                                onPressed: () => reviewRequest(
+                                  request['id'].toString(),
+                                  false,
+                                ),
                               ),
                             ],
                           ),
+                        );
+                      }).toList(),
+                    ),
+                  ),
+                const Divider(color: gold),
+                const Text(
+                  'محادثة الغرفة',
+                  style: TextStyle(color: gold),
+                ),
+                Expanded(
+                  flex: 4,
+                  child: ListView.builder(
+                    itemCount: messages.length,
+                    itemBuilder: (context, index) {
+                      final message = messages[index];
+                      return ListTile(
+                        dense: true,
+                        leading: const Icon(
+                          Icons.person,
+                          color: gold,
                         ),
-                      ),
-                    ),
-                  ],
-                  const SizedBox(height: 20),
-                  const Text(
-                    'دردشة الغرفة',
-                    style: TextStyle(color: gold, fontSize: 20),
+                        title: Text(message['content'] ?? ''),
+                        subtitle: Text(
+                          message['user_id'] == userId
+                              ? 'أنت'
+                              : 'مشارك',
+                        ),
+                      );
+                    },
                   ),
-                  ...messages.map(
-                    (message) => ListTile(
-                      dense: true,
-                      leading: const Icon(Icons.account_circle),
-                      title: Text(
-                        message['user_id'].toString() == userId
-                            ? 'أنت'
-                            : message['user_id']
-                                .toString()
-                                .substring(0, 8),
-                      ),
-                      subtitle: Text(
-                        message['content'].toString(),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
+                ),
+                Padding(
+                  padding: const EdgeInsets.all(8),
+                  child: Row(
                     children: [
                       Expanded(
                         child: TextField(
@@ -1123,16 +985,16 @@ class _RoomPageState extends State<RoomPage> {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 30),
-                  const Text(
-                    'تنبيه: الموافقة على المقعد تحجزه، لكن تشغيل الصوت الفعلي يحتاج ربط خدمة بث صوتي.',
-                    style: TextStyle(
-                      color: Colors.white70,
-                      fontSize: 12,
-                    ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: ElevatedButton.icon(
+                    onPressed: busy ? null : leaveRoom,
+                    icon: const Icon(Icons.exit_to_app),
+                    label: const Text('مغادرة الغرفة'),
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
     );
   }
@@ -1146,7 +1008,8 @@ class WalletPage extends StatefulWidget {
 }
 
 class _WalletPageState extends State<WalletPage> {
-  late Future<Map<String, dynamic>?> wallet;
+  Map<String, dynamic>? wallet;
+  bool loading = true;
 
   @override
   void initState() {
@@ -1154,28 +1017,31 @@ class _WalletPageState extends State<WalletPage> {
     loadWallet();
   }
 
-  void loadWallet() {
-    wallet = supabase
-        .from('bhs_wallets')
-        .select(
-          'free_coins,paid_coins,free_diamonds,paid_diamonds,withdrawable_earnings',
-        )
-        .eq('user_id', supabase.auth.currentUser!.id)
-        .maybeSingle();
+  Future<void> loadWallet() async {
+    try {
+      final result = await supabase
+          .from('bhs_wallets')
+          .select()
+          .eq('user_id', supabase.auth.currentUser!.id)
+          .maybeSingle();
+
+      wallet = result;
+    } catch (e) {
+      if (mounted) showMessage(context, 'تعذر تحميل المحفظة: $e');
+    }
+
+    if (mounted) setState(() => loading = false);
   }
 
-  Widget balance(String title, String value, IconData icon) {
+  Widget walletItem(String title, dynamic value, IconData icon) {
     return Card(
+      color: emerald,
       child: ListTile(
         leading: Icon(icon, color: gold, size: 30),
         title: Text(title),
         trailing: Text(
-          value,
-          style: const TextStyle(
-            color: gold,
-            fontSize: 18,
-            fontWeight: FontWeight.bold,
-          ),
+          '${value ?? 0}',
+          style: const TextStyle(color: gold, fontSize: 18),
         ),
       ),
     );
@@ -1188,80 +1054,60 @@ class _WalletPageState extends State<WalletPage> {
         title: const Text('محفظتي'),
         actions: [
           IconButton(
-            onPressed: () => setState(loadWallet),
+            onPressed: loadWallet,
             icon: const Icon(Icons.refresh),
           ),
         ],
       ),
-      body: FutureBuilder<Map<String, dynamic>?>(
-        future: wallet,
-        builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting) {
-            return const Center(
-              child: CircularProgressIndicator(),
-            );
-          }
-
-          if (snapshot.hasError) {
-            return Center(
-              child: Text('تعذر تحميل المحفظة: ${snapshot.error}'),
-            );
-          }
-
-          final data = snapshot.data;
-
-          if (data == null) {
-            return const Center(
-              child: Text('لم يتم إنشاء محفظة لهذا الحساب بعد'),
-            );
-          }
-
-          return ListView(
-            padding: const EdgeInsets.all(16),
-            children: [
-              const Center(
-                child: Icon(
-                  Icons.account_balance_wallet,
-                  color: gold,
-                  size: 65,
+      body: loading
+          ? const Center(child: CircularProgressIndicator())
+          : wallet == null
+              ? const Center(
+                  child: Text('لم يتم إنشاء محفظة لهذا الحساب بعد'),
+                )
+              : ListView(
+                  padding: const EdgeInsets.all(12),
+                  children: [
+                    const Icon(
+                      Icons.account_balance_wallet,
+                      color: gold,
+                      size: 65,
+                    ),
+                    walletItem(
+                      'العملات المجانية',
+                      wallet!['free_coins'],
+                      Icons.monetization_on,
+                    ),
+                    walletItem(
+                      'العملات المدفوعة',
+                      wallet!['paid_coins'],
+                      Icons.paid,
+                    ),
+                    walletItem(
+                      'الماس المجاني',
+                      wallet!['free_diamonds'],
+                      Icons.diamond,
+                    ),
+                    walletItem(
+                      'الماس المدفوع',
+                      wallet!['paid_diamonds'],
+                      Icons.diamond_outlined,
+                    ),
+                    walletItem(
+                      'الأرباح القابلة للسحب',
+                      wallet!['withdrawable_earnings'],
+                      Icons.account_balance,
+                    ),
+                    const Padding(
+                      padding: EdgeInsets.all(12),
+                      child: Text(
+                        'الشراء والسحب الحقيقيان غير مفعلين حالياً.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: lightGold),
+                      ),
+                    ),
+                  ],
                 ),
-              ),
-              const SizedBox(height: 15),
-              balance(
-                'العملات المجانية',
-                '${data['free_coins'] ?? 0}',
-                Icons.monetization_on,
-              ),
-              balance(
-                'العملات المدفوعة',
-                '${data['paid_coins'] ?? 0}',
-                Icons.paid,
-              ),
-              balance(
-                'الماسات المجانية',
-                '${data['free_diamonds'] ?? 0}',
-                Icons.diamond,
-              ),
-              balance(
-                'الماسات المدفوعة',
-                '${data['paid_diamonds'] ?? 0}',
-                Icons.diamond_outlined,
-              ),
-              balance(
-                'الأرباح القابلة للسحب',
-                '${data['withdrawable_earnings'] ?? 0}',
-                Icons.account_balance,
-              ),
-              const SizedBox(height: 15),
-              const Text(
-                'الشحن والسحب غير مفعّلين حالياً. سيتم ربط وسائل الدفع والتحقق لاحقاً.',
-                textAlign: TextAlign.center,
-                style: TextStyle(color: Colors.white70),
-              ),
-            ],
-          );
-        },
-      ),
     );
   }
 }
@@ -1276,29 +1122,33 @@ class ProfilePage extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(title: const Text('حسابي')),
       body: Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            const CircleAvatar(
-              radius: 45,
-              backgroundColor: emerald,
-              child: Icon(
-                Icons.person,
-                color: gold,
-                size: 50,
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              const CircleAvatar(
+                radius: 45,
+                backgroundColor: emerald,
+                child: Icon(Icons.person, color: gold, size: 50),
               ),
-            ),
-            const SizedBox(height: 15),
-            Text(user?.email ?? 'مستخدم BHS LIVE'),
-            const SizedBox(height: 25),
-            FilledButton.icon(
-              onPressed: () async {
-                await supabase.auth.signOut();
-              },
-              icon: const Icon(Icons.logout),
-              label: const Text('تسجيل الخروج'),
-            ),
-          ],
+              const SizedBox(height: 15),
+              const Text(
+                'BHS LIVE MEMBER',
+                style: TextStyle(color: gold, fontSize: 20),
+              ),
+              const SizedBox(height: 10),
+              Text(user?.email ?? ''),
+              const SizedBox(height: 25),
+              ElevatedButton.icon(
+                onPressed: () async {
+                  await supabase.auth.signOut();
+                },
+                icon: const Icon(Icons.logout),
+                label: const Text('تسجيل الخروج'),
+              ),
+            ],
+          ),
         ),
       ),
     );
