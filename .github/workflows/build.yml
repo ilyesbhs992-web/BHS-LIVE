@@ -34,7 +34,8 @@ jobs:
         run: |
           cd /tmp/bhs_live_build
           flutter pub get
-          flutter build apk --debug --dart-define="SUPABASE_URL=$SUPABASE_URL" --dart-define="SUPABASE_ANON_KEY=$SUPABASE_ANON_KEY"
+          python3 -c 'import json,os; json.dump({"SUPABASE_URL":os.environ["SUPABASE_URL"].strip(),"SUPABASE_ANON_KEY":os.environ["SUPABASE_ANON_KEY"].strip()},open("/tmp/dart-defines.json","w"))'
+          flutter build apk --debug --dart-define-from-file=/tmp/dart-defines.json
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
