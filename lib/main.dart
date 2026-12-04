@@ -399,16 +399,18 @@ class _RoomsPageState extends State<RoomsPage> {
     if (mounted) setState(() => loading = false);
   }
 
-  Future<void> createRoom() async {
-    final titleController = TextEditingController();
-    final descriptionController = TextEditingController();
-    bool privateRoom = false;
+  
+Future<void> createRoom() async {
+  final titleController = TextEditingController();
+  final descriptionController = TextEditingController();
+  bool privateRoom = false;
 
+  try {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) {
         return StatefulBuilder(
-          builder: (context, setDialogState) {
+          builder: (dialogContext, setDialogState) {
             return AlertDialog(
               title: const Text('إنشاء غرفة جديدة'),
               content: SingleChildScrollView(
@@ -431,7 +433,9 @@ class _RoomsPageState extends State<RoomsPage> {
                       value: privateRoom,
                       title: const Text('غرفة خاصة'),
                       onChanged: (value) {
-                        setDialogState(() => privateRoom = value);
+                        setDialogState(() {
+                          privateRoom = value;
+                        });
                       },
                     ),
                   ],
@@ -439,11 +443,15 @@ class _RoomsPageState extends State<RoomsPage> {
               ),
               actions: [
                 TextButton(
-                  onPressed: () => Navigator.pop(dialogContext, false),
+                  onPressed: () {
+                    Navigator.of(dialogContext).pop(false);
+                  },
                   child: const Text('إلغاء'),
                 ),
                 ElevatedButton(
-                  onPressed: () => Navigator.pop(dialogContext, true),
+                  onPressed: () {
+                    Navigator.of(dialogContext).pop(true);
+                  },
                   child: const Text('إنشاء'),
                 ),
               ],
@@ -453,45 +461,50 @@ class _RoomsPageState extends State<RoomsPage> {
       },
     );
 
-    if (confirmed != true) {
-      titleController.dispose();
-      descriptionController.dispose();
-      return;
-    }
+    if (!mounted || confirmed != true) return;
 
     final title = titleController.text.trim();
     final description = descriptionController.text.trim();
-    titleController.dispose();
-    descriptionController.dispose();
 
     if (title.isEmpty) {
-      if (mounted) showMessage(context, 'اكتب اسم الغرفة');
+      showMessage(context, 'اكتب اسم الغرفة أولاً');
       return;
     }
 
-    try {
-      final result = await supabase.from('audio_rooms').insert({
-        'owner_id': supabase.auth.currentUser!.id,
-        'title': title,
-        'description': description,
-        'is_private': privateRoom,
-        'status': 'active',
-        'is_locked': false,
-      }).select().single();
+    final result = await supabase
+        .from('audio_rooms')
+        .insert({
+          'owner_id': supabase.auth.currentUser!.id,
+          'title': title,
+          'description': description,
+          'is_private': privateRoom,
+          'status': 'active',
+          'is_locked': false,
+        })
+        .select()
+        .single();
 
-      await loadRooms();
+    if (!mounted) return;
 
-      if (!mounted) return;
-      Navigator.push(
-        context,
-        MaterialPageRoute(
-          builder: (_) => RoomPage(room: result),
-        ),
-      );
-    } catch (e) {
-      if (mounted) showMessage(context, 'تعذر إنشاء الغرفة: $e');
+    await loadRooms();
+
+    if (!mounted) return;
+
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => RoomPage(room: result),
+      ),
+    );
+  } catch (e) {
+    if (mounted) {
+      showMessage(context, 'خطأ إنشاء الغرفة: $e');
     }
+  } finally {
+    titleController.dispose();
+    descriptionController.dispose();
   }
+}
+
 
   Future<void> enterRoom(Map<String, dynamic> room) async {
     final isOwner = room['owner_id'] == supabase.auth.currentUser!.id;
