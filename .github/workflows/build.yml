@@ -27,16 +27,14 @@ jobs:
           mkdir -p /tmp/bhs_live_build/lib
           cp lib/main.dart /tmp/bhs_live_build/lib/main.dart
 
-      - name: Build APK
+      -  name: Build APK
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
         run: |
           cd /tmp/bhs_live_build
           flutter pub get
-          flutter build apk --debug \
-            --dart-define=SUPABASE_URL="$SUPABASE_URL" \
-            --dart-define=SUPABASE_ANON_KEY="$SUPABASE_ANON_KEY"
+          flutter build apk --debug --dart-define=SUPABASE_URL=${SUPABASE_URL} --dart-define=SUPABASE_ANON_KEY=${SUPABASE_ANON_KEY}
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
